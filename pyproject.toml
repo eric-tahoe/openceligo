@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openceligo"
+version = "0.1.0"
+description = "Open-source hardware control, calibration, and organoid/image cytometry software recreating the Nexcelom/Revvity Celigo Cytometer workflow."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "scikit-image>=0.20",
+  "pandas>=2.0",
+  "Pillow>=10.0",
+  "tifffile>=2023.7",
+  "matplotlib>=3.7",
+  "PyQt5>=5.15",
+]
+
+[project.optional-dependencies]
+ftdi = ["pylibftdi>=0.20"]
+cellpose = ["cellpose>=3.0", "torch>=2.0"]
+dev = ["pytest>=7.0", "pytest-asyncio>=0.21"]
+
+[project.scripts]
+openceligo = "openceligo.app:main"
+
+[tool.setuptools.packages.find]
+include = ["openceligo*"]

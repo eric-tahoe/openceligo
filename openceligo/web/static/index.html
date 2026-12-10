@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCeligo — Scientific Image Cytometry &amp; Organoid Workbench</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand-cluster">
+      <div class="brand">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="12" y1="3" x2="12" y2="21"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4"></line>
+          <line x1="18.4" y1="5.6" x2="5.6" y2="18.4"></line>
+        </svg>
+        <span>OpenCeligo</span>
+      </div>
+      <span class="brand-sub">Celigo Cytometer v5.2 Compatible · Organoid Suite</span>
+      <span class="status-pill" id="instrumentStatusPill">
+        <span class="status-dot"></span>
+        <span id="instrumentStatusText">Ready</span>
+      </span>
+    </div>
+
+    <div class="context-strip">
+      <span class="context-item">App: <strong id="hdrApp">Organoid AI</strong></span>
+      <span class="context-item">Experiment: <strong id="hdrExp">Untitled</strong></span>
+      <span class="context-item">Plate: <strong id="hdrPlate">None</strong></span>
+      <span class="context-item">Scan: <strong id="hdrScan">None</strong></span>
+      <span class="context-item">Result: <strong id="hdrResult">None</strong></span>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn btn-sm btn-matcha" id="btnSeedDemo" title="Create a 4-day 96-well organoid drug-response dataset">Load Organoid Demo</button>
+      <button class="btn btn-sm" id="btnUnloadPlate" title="Eject carrier drawer">Unload Plate</button>
+      <button class="btn btn-sm" id="btnAcquireNextPlate">Acquire Next</button>
+      <button class="btn btn-sm" id="btnOpenCalibration">Calibration</button>
+      <button class="btn btn-sm" id="btnOpenPreferences">Preferences</button>
+    </div>
+  </header>
+
+  <!-- Workflow Navigation Tabs -->
+  <nav class="workflow-bar">
+    <div class="workflow-tabs">
+      <button class="wf-tab active" data-tab="HOME">HOME</button>
+      <button class="wf-tab" data-tab="SETUP">SETUP</button>
+      <button class="wf-tab" data-tab="SCAN">SCAN</button>
+      <button class="wf-tab" data-tab="ANALYZE">ANALYZE</button>
+      <button class="wf-tab" data-tab="GATE">GATE</button>
+      <button class="wf-tab" data-tab="RESULTS">RESULTS</button>
+    </div>
+    <div class="user-badge">
+      <span>Welcome, <strong id="hdrUser">Local Administrator</strong></span>
+      <span class="mono" id="hdrStagePos" style="color:var(--ink-muted)">X:0.0 Y:0.0 Z:2.609</span>
+    </div>
+  </nav>
+
+  <!-- Main Workspace -->
+  <main class="main-workspace">
+
+    <!-- ==================== 1. HOME TAB ==================== -->
+    <section class="tab-page active" id="tab-HOME">
+      <div class="home-grid">
+        <div class="card">
+          <div class="card-head"><span class="card-title">Start Celigo Interactive Session</span></div>
+          <div class="card-body">
+            <div class="field-row"><label>Login ID</label><input type="text" id="loginIdInput" value="Ladmin" /></div>
+            <div class="field-row"><label>Password</label><input type="password" id="loginPwdInput" placeholder="(blank for Ladmin)" /></div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button class="btn btn-primary" id="btnLogin">Login</button>
+              <button class="btn" id="btnDemoLogin">Demo User</button>
+            </div>
+            <div class="section-block">
+              <div class="section-label">Hardware &amp; Camera Link</div>
+              <div id="homeHwSummary" style="font-size:12px;color:var(--ink-body);line-height:1.6;"></div>
+              <div style="margin-top:8px;">
+                <button class="btn btn-sm" id="btnHomeDiscover">Open Calibration &amp; Discovery</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="task-cards">
+          <div class="task-card">
+            <div>
+              <h3>Start a Project Run</h3>
+              <p>Run saved plate profile, scan, analysis, gating, and automated export settings in one workflow.</p>
+            </div>
+            <button class="btn btn-primary" data-setup-mode="project">Start a Project Run</button>
+          </div>
+          <div class="task-card">
+            <div>
+              <h3>Create New Scan</h3>
+              <p>Select plate profile (6 to 1536-well, ULA U-bottom, flasks, slides), load sample, and configure scan.</p>
+            </div>
+            <button class="btn btn-primary" data-setup-mode="new_scan">Create New Scan</button>
+          </div>
+          <div class="task-card">
+            <div>
+              <h3>View and Analyze Scans</h3>
+              <p>Load existing plate scans from SQLite to inspect organoid segmentation, gating plots, and heatmaps.</p>
+            </div>
+            <button class="btn" data-setup-mode="view_scans">View and Analyze Scans</button>
+          </div>
+          <div class="task-card">
+            <div>
+              <h3>Batch Analysis</h3>
+              <p>Queue multiple scans with saved Analysis &amp; Classification settings for unattended processing &amp; export.</p>
+            </div>
+            <button class="btn" data-setup-mode="batch_analysis">Batch Analysis</button>
+          </div>
+          <div class="task-card">
+            <div>
+              <h3>Batch Export</h3>
+              <p>Queue scans and scan results to export stitched images, Plate/Tabular CSVs, FCS 3.1, or ICE/ACS bundles.</p>
+            </div>
+            <button class="btn" data-setup-mode="batch_export">Batch Export</button>
+          </div>
+          <div class="task-card">
+            <div>
+              <h3>Manage Data</h3>
+              <p>Inspect plates, scans, results, experiments, and projects stored locally without vendor licenses.</p>
+            </div>
+            <button class="btn" data-setup-mode="manage_data">Manage Data</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. SETUP TAB ==================== -->
+    <section class="tab-page" id="tab-SETUP">
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-toggle active" data-setup-panel="new_scan">Create New Scan</button>
+        <button class="btn btn-sm btn-toggle" data-setup-panel="view_scans">View &amp; Analyze Scans</button>
+        <button class="btn btn-sm btn-toggle" data-setup-panel="project">Project Mode</button>
+        <button class="btn btn-sm btn-toggle" data-setup-panel="batch_analysis">Batch Analysis</button>
+        <button class="btn btn-sm btn-toggle" data-setup-panel="batch_export">Batch Export</button>
+        <button class="btn btn-sm btn-toggle" data-setup-panel="manage_data">Manage Data</button>
+      </div>
+
+      <!-- Create New Scan -->
+      <div class="setup-panel" id="setup-panel-new_scan">
+        <div class="two-col-workbench">
+          <div class="card">
+            <div class="card-head"><span class="card-title">Enter Plate Details</span></div>
+            <div class="card-body">
+              <div class="field-row"><label>Plate Category</label><select id="setupCategory"></select></div>
+              <div class="field-row"><label>Plate ID</label><input type="text" id="setupPlateId" value="Organoid_Plate_01" /></div>
+              <div class="field-row"><label>Folder</label><select id="setupFolder"></select></div>
+              <div class="field-row"><label>Plate Desc</label><input type="text" id="setupPlateDesc" placeholder="Optional" /></div>
+              <div class="field-row"><label>Scan Desc</label><input type="text" id="setupScanDesc" placeholder="Day 0" /></div>
+              <div class="field-row"><label>Experiment</label><select id="setupExperiment"><option value="">(None)</option></select></div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button class="btn btn-primary" id="btnLoadPlate">Load Plate &amp; Continue</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><span class="card-title">Plate Profiles (Celigo Appendix D)</span></div>
+            <div class="card-body">
+              <div class="data-table-wrap" style="max-height:380px;">
+                <table class="data-table" id="plateProfilesTable">
+                  <thead><tr><th>Name</th><th>Manufacturer</th><th>Wells</th><th>Well Type</th><th>Status</th><th>Compatibles</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- View & Analyze Scans -->
+      <div class="setup-panel" id="setup-panel-view_scans" style="display:none;">
+        <div class="two-col-workbench">
+          <div class="card">
+            <div class="card-head"><span class="card-title">Select Plate</span></div>
+            <div class="card-body">
+              <div class="field-row"><label>Folder</label><select id="viewFolderSelect"><option>All Folders</option></select></div>
+              <div class="field-row"><label>Plate</label><select id="viewPlateSelect"></select></div>
+              <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="btn btn-primary" id="btnOpenAnalyzeScan">Analyze Scan</button>
+                <button class="btn btn-matcha" id="btnOpenViewResult">View Result</button>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">Scans &amp; Scan Results</span></div>
+            <div class="card-body" style="display:grid;gap:12px;">
+              <div>
+                <div class="section-label">Scans</div>
+                <div class="data-table-wrap"><table class="data-table" id="viewScansTable"><thead><tr><th>Scan Time</th><th>Channels</th><th>Application</th><th>Description</th></tr></thead><tbody></tbody></table></div>
+              </div>
+              <div>
+                <div class="section-label">Scan Results</div>
+                <div class="data-table-wrap"><table class="data-table" id="viewResultsTable"><thead><tr><th>Result Time</th><th>Application</th><th>Description</th></tr></thead><tbody></tbody></table></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project Mode -->
+      <div class="setup-panel" id="setup-panel-project" style="display:none;">
+        <div class="card">
+          <div class="card-head"><span class="card-title">Saved Projects</span></div>
+          <div class="card-body">
+            <div class="data-table-wrap"><table class="data-table" id="projectsTable"><thead><tr><th>Project Name</th><th>Plate Profile</th><th>Experiment</th><th>Description</th><th>Action</th></tr></thead><tbody></tbody></table></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Batch Analysis / Export -->
+      <div class="setup-panel" id="setup-panel-batch_analysis" style="display:none;">
+        <div class="two-col-workbench">
+          <div class="card">
+            <div class="card-head"><span class="card-title">Available Scans</span></div>
+            <div class="card-body">
+              <div class="data-table-wrap"><table class="data-table" id="batchScanListTable"><thead><tr><th>Plate ID</th><th>Scan Time</th><th>Application</th><th>Add</th></tr></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">Batch Queue &amp; Export Options</span><button class="btn btn-sm btn-primary" id="btnRunBatch">Start Batch</button></div>
+            <div class="card-body">
+              <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+                <label><input type="checkbox" id="batchOptWell" checked /> Well-Level CSV</label>
+                <label><input type="checkbox" id="batchOptObj" /> Object-Level</label>
+                <label><input type="checkbox" id="batchOptImg" /> Images</label>
+                <select id="batchObjFmt"><option>CSV</option><option>FCS</option><option>ICE</option><option>ACS</option></select>
+              </div>
+              <div class="data-table-wrap"><table class="data-table" id="batchQueueTable"><thead><tr><th>Plate ID</th><th>Scan Time</th><th>Action</th></tr></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="setup-panel" id="setup-panel-batch_export" style="display:none;">
+        <div class="card"><div class="card-body">Use <strong>Batch Analysis</strong> queue above with Well/Object/Image options checked, or export directly from <strong>RESULTS</strong>.</div></div>
+      </div>
+
+      <div class="setup-panel" id="setup-panel-manage_data" style="display:none;">
+        <div class="card">
+          <div class="card-head"><span class="card-title">Database Explorer</span></div>
+          <div class="card-body">
+            <div class="data-table-wrap" style="max-height:380px;"><table class="data-table" id="manageScansTable"><thead><tr><th>Plate ID</th><th>Profile</th><th>Scan Time</th><th>Application</th><th>Results</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. SCAN TAB ==================== -->
+    <section class="tab-page" id="tab-SCAN">
+      <div class="three-col-workbench">
+        <!-- Left Rail: Application, Channel, Motion & Focus -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Application &amp; Channel</span>
+              <button class="btn btn-sm" id="btnCustomizeApp">Customize</button>
+            </div>
+            <div class="card-body">
+              <div class="field-row"><label>Suite</label><select id="scanAppSuite"></select></div>
+              <div class="field-row"><label>Application</label><select id="scanAppName"></select></div>
+              <div class="field-row"><label>Current Channel</label><select id="scanChannelIdx"></select></div>
+
+              <div class="section-block">
+                <div class="section-label">Image Acquisition Settings</div>
+                <div class="field-row"><label>Type</label>
+                  <select id="acqChannelType"><option>Custom Channel</option><option>Auto Exposure/Gain Channel</option></select>
+                </div>
+                <div class="field-row"><label>Illumination</label>
+                  <select id="acqIllumination">
+                    <option>Brightfield</option><option>Green 483/536</option><option>Red 531/629</option><option>Blue 377/447</option><option>Far Red 632/692</option>
+                  </select>
+                </div>
+                <div class="field-row"><label>Resolution</label>
+                  <select id="acqResolution"><option value="1">1 µm/pixel</option><option value="2">2 µm/pixel (Fast/Organoid)</option></select>
+                </div>
+                <div class="field-row"><label>Focus Offset (µm)</label><input type="number" id="acqFocusOffset" step="1" value="0" /></div>
+                <div class="field-row"><label>Exposure (µs)</label>
+                  <div style="display:flex;gap:4px;width:155px;"><input type="number" id="acqExposureUs" value="1200" style="width:92px;" /><button class="btn btn-sm" id="btnAutoCalc">Auto</button></div>
+                </div>
+                <div class="field-row"><label>Gain</label><input type="number" id="acqGain" step="0.1" min="0.5" max="10" value="1.0" /></div>
+                <div id="aeagOptions" style="display:none;">
+                  <div class="field-row"><label>Priority</label><select id="acqAeagPriority"><option>Auto Exposure, Gain if necessary</option><option>Auto Exposure Only</option><option>Auto Gain Only</option><option>Auto Gain, Exposure if necessary</option></select></div>
+                  <div class="field-row"><label>Frequency</label><select id="acqAeagFreq"><option>Every Scan Area</option><option>Once for the Sample</option></select></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-label">Motion &amp; Focus Control</div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <button class="btn btn-sm" id="btnAdvancedMotion">Motion Advanced...</button>
+                  <button class="btn btn-sm" id="btnAlignmentSetup">Alignment Setup</button>
+                </div>
+                <div class="field-row"><label>Current Z (mm)</label><span class="mono" id="lblCurrentZ">2.6090</span></div>
+                <div class="field-row"><label>Step Velocity</label><input type="range" id="zStepSlider" min="1" max="5" value="2" /></div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <button class="btn btn-sm" id="btnZUp">Z Up ▲</button>
+                  <button class="btn btn-sm" id="btnZDown">Z Down ▼</button>
+                  <button class="btn btn-sm" id="btnAutoFocus">Auto Focus</button>
+                  <button class="btn btn-sm" id="btnSetOffset">Set Offset</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-sm" id="btnFindFocus">Find Focus</button>
+                  <button class="btn btn-sm btn-primary" id="btnFocusSetup">Focus Setup...</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Stage: Live Microscopy Displayer -->
+        <div class="viewer-card">
+          <div class="viewer-toolbar">
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="btn btn-sm btn-toggle" id="btnLiveCam">Live</button>
+              <button class="btn btn-sm btn-primary" id="btnSnapCam">Snap</button>
+              <span class="mono" id="scanImgStats" style="font-size:11px;color:var(--ink-muted);margin-left:6px;"></span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="btn btn-sm" id="btnScaleBarToggle">Scale Bar</button>
+              <button class="btn btn-sm" id="btnScanCenterImg">Center</button>
+              <button class="btn btn-sm" id="btnScanSaveImg">Save Image</button>
+            </div>
+          </div>
+          <div class="viewer-stage" id="scanViewport">
+            <div class="scale-bar-widget" id="scanScaleBar"><span class="scale-label">500 µm</span><div class="scale-bar-graphic" style="width:72px;"></div></div>
+            <img id="scanImage" alt="Scan live view" />
+          </div>
+          <div class="viewer-footer">
+            <span class="mono" id="scanCursorReadout">Position: N/A | Intensity: N/A</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span>Zoom:</span>
+              <input type="range" id="scanZoomSlider" min="0.2" max="4.0" step="0.05" value="0.5" style="width:100px;" />
+              <span class="mono" id="scanZoomVal">2.11 µm/px</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Rail: Plate Navigation/Selection + Well FOV Sampling -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Navigate / Select Wells</span>
+              <div style="display:flex;gap:4px;">
+                <button class="btn btn-sm btn-toggle active" id="btnScanModeNav">Navigation</button>
+                <button class="btn btn-sm btn-toggle" id="btnScanModeSel">Selection</button>
+              </div>
+            </div>
+            <div class="plate-grid-wrap">
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                <button class="btn btn-sm" id="btnSelectAllWells">Select All / Clear</button>
+                <span class="mono" id="lblSelectedWellCount" style="font-size:11px;color:var(--ink-muted);">0 selected</span>
+              </div>
+              <div id="scanPlateGrid"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><span class="card-title">Well Close-Up &amp; Sampling</span></div>
+            <div class="card-body">
+              <div id="scanWellFovGrid" class="fov-grid"></div>
+              <div class="field-row"><label>Sampling FOVs</label><input type="range" id="samplingSlider" min="1" max="16" value="16" /></div>
+              <div class="field-row"><label>FOVs / Well</label><span class="mono" id="lblSamplingCount">Full (16)</span></div>
+              <div class="field-row"><label>Off-Axis (384/1536)</label><input type="checkbox" id="chkOffAxis" /></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Action Footer -->
+      <div class="action-footer">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btnLoadExpScan">Load Experiment</button>
+          <button class="btn btn-sm" id="btnSaveExpScan">Save Experiment</button>
+          <button class="btn btn-sm" id="btnCreateProjScan">Create Project</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="mono" id="scanProgressText">Scan: Idle</span>
+          <div class="progress-track"><div class="progress-fill" id="scanProgressBar"></div></div>
+          <button class="btn btn-sm btn-danger" id="btnStopScan">Stop</button>
+          <button class="btn btn-primary" id="btnStartScan">Start Scan</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. ANALYZE TAB ==================== -->
+    <section class="tab-page" id="tab-ANALYZE">
+      <div class="three-col-workbench">
+        <!-- Left Rail: Analysis Settings -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Analysis Settings</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm" id="btnNewAnalysisSet">New</button>
+              <button class="btn btn-sm" id="btnSaveAnalysisSet">Save</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="field-row"><label>Channel</label><select id="anChannelSelect"></select></div>
+
+            <div class="section-block">
+              <div class="section-label">General</div>
+              <div class="field-row"><label>Well Mask</label><input type="checkbox" id="anWellMask" checked /></div>
+              <div class="field-row"><label>Mask Mode</label><select id="anMaskMode"><option>Automatic</option><option>Original</option></select></div>
+              <div class="field-row"><label>% Well Mask</label><input type="number" id="anMaskPct" min="0" max="150" value="95" /></div>
+              <div class="field-row"><label>Cell Conc.</label><input type="checkbox" id="anComputeConc" /></div>
+              <div class="field-row"><label>Volume (µL)</label><input type="number" id="anVolumeUl" value="100" /></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-label">Identification</div>
+              <div class="field-row"><label>Algorithm</label>
+                <select id="anAlgorithm">
+                  <option>Organoid Multi-Zone</option>
+                  <option>Dark Object</option>
+                  <option>Texture</option>
+                  <option>Brightfield</option>
+                  <option>Fluorescence</option>
+                  <option>FL Confluence</option>
+                  <option>Cellpose AI</option>
+                </select>
+              </div>
+              <div class="field-row"><label>Intensity Thresh</label><input type="number" id="anThresh" min="1" max="255" value="18" /></div>
+              <div class="field-row"><label>Precision</label><select id="anPrecision"><option>High</option><option>Medium</option><option>Low</option></select></div>
+              <div class="field-row"><label>Diameter (px)</label><input type="number" id="anDiameter" min="3" max="200" value="24" /></div>
+              <div class="field-row"><label>Dilation (µm)</label><input type="number" id="anDilation" min="0" max="100" step="1" value="0" /></div>
+              <div class="field-row"><label>Background Corr.</label><input type="checkbox" id="anBgCorr" checked /></div>
+              <div class="field-row"><label>Separate Touching</label><input type="checkbox" id="anWatershed" checked /></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-label">Pre-Filtering</div>
+              <div class="field-row"><label>Min Area (µm²)</label><input type="number" id="anMinArea" value="1500" /></div>
+              <div class="field-row"><label>Max Area (µm²)</label><input type="number" id="anMaxArea" value="1500000" /></div>
+              <div class="field-row"><label>Min Intensity</label><input type="number" id="anMinInt" min="0" max="255" value="0" /></div>
+              <div class="field-row"><label>Max Intensity</label><input type="number" id="anMaxInt" min="0" max="255" value="255" /></div>
+              <div class="field-row"><label>Min Aspect Ratio</label><input type="number" id="anMinAspect" min="0" max="1" step="0.05" value="0" /></div>
+              <div class="field-row"><label>Min Smoothness</label><input type="number" id="anMinSmooth" min="0" max="1" step="0.05" value="0" /></div>
+            </div>
+
+            <div style="display:flex;gap:6px;align-items:center;margin-top:10px;">
+              <label style="font-size:11px;"><input type="checkbox" id="anAutoAnalyze" /> Auto</label>
+              <button class="btn btn-sm btn-primary" id="btnRunPreviewAnalyze">Analyze</button>
+              <button class="btn btn-sm" id="btnTogglePreviewBox">Preview Results</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Stage: Image Display + Graphic Overlay -->
+        <div class="viewer-card">
+          <div class="viewer-toolbar">
+            <div class="pill-strip" id="anChannelButtons"></div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="anImageModeSelect">
+                <option>Original Image</option>
+                <option>Pre-Processed Image</option>
+                <option>Background Image</option>
+                <option>Segmented Image</option>
+                <option>Well Mask</option>
+              </select>
+              <select id="anOverlayShapeSelect">
+                <option>Outline Mode</option>
+                <option>Dot Mode</option>
+                <option>Cross-Hair Mode</option>
+              </select>
+              <button class="btn btn-sm btn-toggle active" id="btnAnOverlayToggle">Overlay On</button>
+              <button class="btn btn-sm btn-toggle" id="btnAnWellMaskToggle">Well Mask</button>
+            </div>
+          </div>
+          <div class="viewer-stage" id="analyzeViewport">
+            <img id="analyzeImage" alt="Analyzed well view" />
+            <div class="floating-results-preview" id="floatingPreviewCard" style="display:none;"></div>
+          </div>
+          <div class="viewer-footer">
+            <span class="mono" id="anCursorReadout">Well: -- | Click organoid to inspect</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="btn btn-sm" id="btnAnCenter">Center</button>
+              <input type="range" id="anZoomSlider" min="0.2" max="4.0" step="0.05" value="0.55" style="width:90px;" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Rail: View/Select Scan Areas -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">View / Select Scan Areas</span>
+            <button class="btn btn-sm" id="btnAnSelectAll">All</button>
+          </div>
+          <div class="plate-grid-wrap">
+            <div id="analyzePlateGrid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="action-footer">
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="btnSaveExpAnalyze">Save Experiment</button>
+          <button class="btn btn-sm" id="btnCreateProjAnalyze">Create Project</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="mono" id="analyzeProgressText">Analysis: Idle</span>
+          <div class="progress-track"><div class="progress-fill" id="analyzeProgressBar"></div></div>
+          <button class="btn btn-matcha" id="btnStartFullAnalysis">Start Analysis</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. GATE TAB ==================== -->
+    <section class="tab-page" id="tab-GATE">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm btn-toggle active" data-gate-view="plots">Plots</button>
+          <button class="btn btn-sm btn-toggle" data-gate-view="populations">Populations</button>
+          <button class="btn btn-sm btn-toggle" data-gate-view="classes">Classes</button>
+          <button class="btn btn-sm btn-toggle" data-gate-view="results">Results</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-toggle active" id="btnPlotGrid1">1</button>
+          <button class="btn btn-sm btn-toggle" id="btnPlotGrid4">4</button>
+          <span style="width:1px;height:18px;background:var(--line-card);"></span>
+          <button class="btn btn-sm btn-toggle active" data-gate-tool="arrow">Arrow</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="range">Range</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="splitter">Splitter</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="rectangle">Rectangle</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="ellipse">Ellipse</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="quadrant">Quadrant</button>
+          <button class="btn btn-sm btn-toggle" data-gate-tool="polygon">Polygon</button>
+          <button class="btn btn-sm btn-danger" id="btnDeleteGate">Delete Gate</button>
+          <span style="width:1px;height:18px;background:var(--line-card);"></span>
+          <button class="btn btn-sm btn-primary" id="btnAddPlot">+ Add Plot</button>
+          <button class="btn btn-sm" id="btnAddLogicalPop">+ Logical Pop</button>
+          <button class="btn btn-sm btn-danger" id="btnDeletePlot">Delete Plot</button>
+        </div>
+      </div>
+
+      <div class="three-col-workbench" style="grid-template-columns: 280px minmax(0, 1fr) 360px;">
+        <!-- Left: Populations / Classes / Results -->
+        <div class="card">
+          <div class="card-head"><span class="card-title" id="gateLeftTitle">Plot Populations</span></div>
+          <div class="card-body" id="gateLeftPane" style="max-height:560px;overflow:auto;"></div>
+        </div>
+
+        <!-- Center: Interactive Plots or Object Table -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div id="gatePlotsContainer" class="plot-grid-1"></div>
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Object Level Data (Bidirectional Well Picking)</span>
+              <span class="mono" id="gateObjCount" style="font-size:11px;color:var(--ink-muted);">0 objects</span>
+            </div>
+            <div class="data-table-wrap" style="max-height:220px;">
+              <table class="data-table" id="gateObjectTable"><thead></thead><tbody></tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Well Viewer + Plate Nav -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="viewer-card">
+            <div class="viewer-toolbar">
+              <span class="card-title" id="gateWellTitle">Well Viewer</span>
+              <button class="btn btn-sm btn-toggle active" id="btnGateOverlayToggle">Graphic Overlay</button>
+            </div>
+            <div class="viewer-stage" id="gateViewport" style="min-height:300px;height:300px;">
+              <img id="gateImage" alt="Gated well view" />
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">Wells</span></div>
+            <div class="plate-grid-wrap"><div id="gatePlateGrid"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="action-footer">
+        <button class="btn btn-sm" id="btnSaveClassSettings">Save Classification Settings</button>
+        <button class="btn btn-matcha" id="btnStartAnalysisFromGate">Apply &amp; Analyze Plate</button>
+      </div>
+    </section>
+
+    <!-- ==================== 6. RESULTS TAB ==================== -->
+    <section class="tab-page" id="tab-RESULTS">
+      <!-- Plate-Level View -->
+      <div id="resultsPlateView">
+        <div class="two-col-workbench">
+          <!-- Left Controls -->
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="card">
+              <div class="card-head"><span class="card-title">Display Options</span></div>
+              <div class="card-body">
+                <div style="display:flex;gap:6px;margin-bottom:10px;">
+                  <button class="btn btn-sm btn-toggle active" data-res-mode="Image">Image</button>
+                  <button class="btn btn-sm btn-toggle" data-res-mode="Fill">Fill</button>
+                  <button class="btn btn-sm btn-toggle" data-res-mode="Heatmap">Heatmap</button>
+                </div>
+                <div id="resHeatmapControls" style="display:none;margin-bottom:10px;">
+                  <div class="field-row"><label>Mode</label><select id="hmMode"><option>Gradient</option><option>Solid</option></select></div>
+                  <div class="field-row"><label>Minimum</label><input type="number" id="hmMin" value="10" /></div>
+                  <div class="field-row"><label>Maximum</label><input type="number" id="hmMax" value="90" /></div>
+                </div>
+                <div class="field-row">
+                  <label>Measurements</label>
+                  <button class="btn btn-sm btn-toggle active" id="btnResMeasToggle">On</button>
+                </div>
+                <select id="resMetricList" size="7" style="width:100%;"></select>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Information</span>
+                <div style="display:flex;gap:3px;">
+                  <button class="btn btn-sm btn-toggle active" data-info-tab="Well">Well</button>
+                  <button class="btn btn-sm btn-toggle" data-info-tab="Scan">Scan</button>
+                  <button class="btn btn-sm btn-toggle" data-info-tab="Result">Result</button>
+                  <button class="btn btn-sm btn-toggle" data-info-tab="Plate">Plate</button>
+                </div>
+              </div>
+              <div class="card-body" id="resInfoBody" style="font-size:12px;"></div>
+            </div>
+          </div>
+
+          <!-- Right Plate Matrix -->
+          <div class="card">
+            <div class="card-head" style="flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <select id="resScanSelect" style="max-width:210px;"></select>
+                <select id="resResultSelect" style="max-width:210px;"></select>
+                <button class="btn btn-sm btn-primary" id="btnOpenReports">Reports (4PL Growth)</button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm" id="btnExportImages">Export Images</button>
+                <button class="btn btn-sm" id="btnExportWellCsv">Export Well-Level CSV</button>
+                <button class="btn btn-sm btn-matcha" id="btnExportObjectData">Export Object-Level</button>
+              </div>
+            </div>
+            <div class="plate-grid-wrap">
+              <p style="font-size:11px;color:var(--ink-muted);margin-bottom:8px;">Click a well for measurements; <strong>double-click</strong> any well to open full-resolution Well Detail View.</p>
+              <div id="resultsPlateGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Well Detail View (Section 9.1.3) -->
+      <div id="resultsWellDetailView" style="display:none;">
+        <div class="viewer-card">
+          <div class="viewer-toolbar">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-sm btn-primary" id="btnBackToScan">◀ Back To Scan</button>
+              <strong id="wellDetailTitle">Well --</strong>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm btn-toggle active" id="btnDetailOverlayToggle">Graphic Overlay</button>
+              <button class="btn btn-sm" id="btnDetailExportWellObj">Export Object CSV/FCS</button>
+            </div>
+          </div>
+          <div class="viewer-stage" id="detailViewport" style="height:560px;">
+            <img id="detailImage" alt="Full well detail" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Reports View (Section 9.5 Growth Tracking 4PL) -->
+      <div id="resultsReportsView" style="display:none;">
+        <div class="card">
+          <div class="card-head">
+            <div style="display:flex;gap:10px;align-items:center;">
+              <button class="btn btn-sm btn-primary" id="btnBackFromReports">◀ Back To Results</button>
+              <span class="card-title">Growth Tracking Report &amp; 4-Parameter Logistic Fit</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="reportMetricSelect">
+                <option>Mean Area (um^2)</option>
+                <option>Mean Diameter (um)</option>
+                <option>Confluence (%)</option>
+                <option>Total Count</option>
+                <option>Mean Smoothness</option>
+              </select>
+              <button class="btn btn-sm btn-matcha" id="btnGenerateGrowthReport">Generate 4PL Report</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+              <div>
+                <div class="mono" id="growthFitEquation" style="font-size:12px;margin-bottom:8px;color:var(--matcha);"></div>
+                <canvas id="growthChartCanvas" width="560" height="320" style="width:100%;border:1px solid var(--line-rule);border-radius:6px;background:var(--bg-white);"></canvas>
+              </div>
+              <div>
+                <div class="section-label">Per-Well Longitudinal Sparklines</div>
+                <div id="reportMiniPlate" style="display:grid;gap:4px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <strong id="modalTitle">Dialog</strong>
+        <button class="btn btn-sm" id="btnModalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/static/plots.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
