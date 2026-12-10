@@ -326,4 +326,114 @@ def dataclass_from_dict(cls, data: Dict[str, Any]):
     d["gates"] = gates
     d["populations"] = pops
     return ClassificationSettings(**d)
+    return cls(**data)
   return cls(**data)
+
+
+ASSAY_PRESETS: Dict[str, Dict[str, Any]] = {
+  "3D Organoid Multi-Zone (Brightfield + Calcein/PI)": {
+    "description": "PDO / 3D Spheroid morphology, dense core vs proliferating rim, and live/dead viability (manuals.plus / Apps Guide p. 15-21)",
+    "suite": "Organoid AI",
+    "app": "Organoid Brightfield + FL",
+    "resolution_um": 2,
+    "motion": "Smooth",
+    "channels": [
+      {"channel_name": "Brightfield", "illumination": "Brightfield", "exposure_us": 1200, "gain": 1.0},
+      {"channel_name": "Calcein Green", "illumination": "Green 483/536", "exposure_us": 45000, "gain": 1.2},
+      {"channel_name": "PI Red", "illumination": "Red 531/629", "exposure_us": 45000, "gain": 1.2},
+    ],
+    "algorithm": "Organoid Multi-Zone",
+    "thresh": 18,
+    "diameter": 24,
+    "min_area_um2": 1500.0,
+  },
+  "Kinetic Tumor PDO Viability (Brightfield + PI)": {
+    "description": "Non-destructive kinetic organoid death tracking using Propidium Iodide (Apps Guide p. 17)",
+    "suite": "Spheroid Analysis",
+    "app": "Spheroid 1 + Mask",
+    "resolution_um": 4,
+    "motion": "Smooth",
+    "channels": [
+      {"channel_name": "Brightfield", "illumination": "Brightfield", "exposure_us": 1200, "gain": 1.0},
+      {"channel_name": "PI Red", "illumination": "Red 531/629", "exposure_us": 50000, "gain": 1.5},
+    ],
+    "algorithm": "Organoid Multi-Zone",
+    "thresh": 20,
+    "diameter": 24,
+    "min_area_um2": 2000.0,
+  },
+  "3D Spheroid ECM Invasion (Matrigel)": {
+    "description": "Quantify dense spheroid core area vs outward ECM invasion halo area & invasion index (Apps Guide p. 20)",
+    "suite": "Invasion and Migration",
+    "app": "Spheroid Invasion",
+    "resolution_um": 2,
+    "motion": "Smooth",
+    "channels": [
+      {"channel_name": "Brightfield", "illumination": "Brightfield", "exposure_us": 1400, "gain": 1.0},
+    ],
+    "algorithm": "Organoid Multi-Zone",
+    "thresh": 15,
+    "diameter": 30,
+    "min_area_um2": 2500.0,
+  },
+  "3D Apoptosis (Caspase 3/7 + Hoechst)": {
+    "description": "ViaStain Live Caspase 3/7 green apoptosis + Hoechst nuclear mask in 2D/3D cultures (manuals.plus Reagents)",
+    "suite": "Expression Analysis",
+    "app": "Target 1 + Mask",
+    "resolution_um": 2,
+    "motion": "Smooth",
+    "channels": [
+      {"channel_name": "Caspase 3/7", "illumination": "Green 483/536", "exposure_us": 55000, "gain": 1.4},
+      {"channel_name": "Hoechst Mask", "illumination": "Blue 377/447", "exposure_us": 30000, "gain": 1.0},
+    ],
+    "algorithm": "Fluorescence",
+    "thresh": 20,
+    "diameter": 16,
+    "min_area_um2": 400.0,
+  },
+  "Single-Cell Clonality (Day 0 -> Day 7)": {
+    "description": "Verify single cell deposition & clonal colony/tumorsphere outgrowth (Apps Guide p. 23, 30)",
+    "suite": "Colony",
+    "app": "Single Colony Verification",
+    "resolution_um": 2,
+    "motion": "Smooth",
+    "channels": [
+      {"channel_name": "Brightfield", "illumination": "Brightfield", "exposure_us": 1200, "gain": 1.0},
+      {"channel_name": "Calcein AM", "illumination": "Green 483/536", "exposure_us": 35000, "gain": 1.0},
+    ],
+    "algorithm": "Brightfield",
+    "thresh": 15,
+    "diameter": 10,
+    "min_area_um2": 40.0,
+  },
+  "High-Throughput AO/PI Cell Viability": {
+    "description": "ViaStain AO/PI direct cell counting & live/dead viability (CS2-0106, Apps Guide p. 8)",
+    "suite": "Cell Viability",
+    "app": "Live + Dead + Total",
+    "resolution_um": 1,
+    "motion": "Fast",
+    "channels": [
+      {"channel_name": "Live (AO)", "illumination": "Green 483/536", "exposure_us": 35000, "gain": 1.0},
+      {"channel_name": "Dead (PI)", "illumination": "Red 531/629", "exposure_us": 40000, "gain": 1.0},
+      {"channel_name": "Brightfield", "illumination": "Brightfield", "exposure_us": 1100, "gain": 1.0},
+    ],
+    "algorithm": "Fluorescence",
+    "thresh": 18,
+    "diameter": 10,
+    "min_area_um2": 25.0,
+  },
+  "Wound Healing / Confluence Kinetics": {
+    "description": "Label-free whole-well confluence and scratch/Oris gap closure over time (Apps Guide p. 13)",
+    "suite": "Confluence",
+    "app": "Wound Healing",
+    "resolution_um": 4,
+    "motion": "Fast",
+    "channels": [
+      {"channel_name": "Confluence", "illumination": "Brightfield", "exposure_us": 1200, "gain": 1.0},
+    ],
+    "algorithm": "Texture",
+    "thresh": 22,
+    "diameter": 14,
+    "min_area_um2": 100.0,
+  },
+}

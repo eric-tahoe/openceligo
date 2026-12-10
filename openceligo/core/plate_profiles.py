@@ -34,6 +34,8 @@ class PlateProfile:
   supports_sampling: bool = True
   supports_off_axis: bool = False
   default_fov_grid: Tuple[int, int] = (4, 4)
+  load_z_mm: Optional[float] = None
+  hwaf_z_mm: Optional[float] = None
 
   @property
   def well_area_mm2(self) -> float:
@@ -212,8 +214,10 @@ def _build_default_profiles() -> List[PlateProfile]:
     ("96-Well Greiner 655090 Plate", "Greiner", "Black, White", ("655087", "655097", "655946", "655948", "655936", "655956", "655098", "655094", "655944"), "flat", 6.58, True),
     ("96-Well Greiner 655161 Plate", "Greiner", "Clear", ("655101", "655192"), "flat", 6.86, False),
     ("96-Well Greiner 655180 Plate", "Greiner", "Clear, chimney", ("655182", "655185", "655940", "655930", "655950"), "flat", 6.86, False),
+    ("96-Well Greiner 675090 Plate", "Greiner", "White, half-area", ("675986", "67509x"), "flat", 4.5, True),
     ("96-Well Greiner 675986 Plate", "Greiner", "Half Area, Black", ("67509x",), "flat", 4.5, True),
-    ("96-Well Nexcelom3D ULA-96U Plate", "Nexcelom Bioscience", "Clear, U-bottom", ("ULA-96U",), "u_bottom", 6.5, False),
+    ("96-Well Nexcelom3D ULA-96U Plate", "Nexcelom Bioscience", "Clear, U-bottom", ("ULA-96U", "ULA-96U-020"), "u_bottom", 6.5, False),
+    ("96-Well Revvity ULA-96U-020 Plate", "Revvity", "Clear, round bottom", ("ULA-96U", "ULA-96U-020"), "u_bottom", 6.5, False),
     ("96-Well Nunc 167008 Plate", "Thermo", "Clear", (), "flat", 6.86, False),
     ("96-Well PE Isoplate 6005050 Plate", "Perkin Elmer", "Black", (), "flat", 6.58, True),
     ("96-Well PE Viewplate 6005225 Plate", "Perkin Elmer", "Black", (), "flat", 6.58, True),
@@ -251,7 +255,8 @@ def _build_default_profiles() -> List[PlateProfile]:
     ("384-Well Corning 3827 Plate", "Corning", "Low attach", (), "circle", "low_attach", 3.2, False),
     ("384-Well Greiner 781091 Plate", "Greiner", "Black", ("781098", "781095", "781094", "781944", "781090", "781096", "781097", "781946", "781948", "781936", "781956"), "square", "flat", 3.3, True),
     ("384-Well Greiner 781182 Plate", "Greiner", "Clear", ("781185", "781186", "781061", "781940", "781930", "781950"), "square", "flat", 3.6, False),
-    ("384-Well Nexcelom3D ULA-384U Plate", "Nexcelom Bioscience", "U-bottom", (), "circle", "u_bottom", 3.1, False),
+    ("384-Well Nexcelom3D ULA-384U Plate", "Nexcelom Bioscience", "U-bottom", ("ULA-384U-020",), "circle", "u_bottom", 3.1, False),
+    ("384-Well Revvity ULA-384U-020 Plate", "Revvity", "Clear, round bottom", ("ULA-384U", "ULA-384U-020"), "circle", "u_bottom", 3.1, False),
   ]
   for name, mfr, wtype, compat, shape, btype, diam, align in three_eight_four_specs:
     profiles.append(

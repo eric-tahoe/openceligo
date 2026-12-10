@@ -39,13 +39,26 @@
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, w, h);
 
-    const srcIndices = (popSets[plot.source_population_id] && popSets[plot.source_population_id].indices) || objects.map((_, i) => i);
-    const xs = srcIndices.map((i) => Number(objects[i]?.[plot.x_param] ?? 0));
-    const ys = plot.y_param ? srcIndices.map((i) => Number(objects[i]?.[plot.y_param] ?? 0)) : [];
+    const txVal = (v, isLog, base) => {
+      if (!isLog) return v;
+      const b = Math.max(2, base || 10);
+      return Math.log(Math.max(1e-3, v)) / Math.log(b);
+    };
+    const invVal = (lv, isLog, base) => {
+      if (!isLog) return lv;
+      const b = Math.max(2, base || 10);
+      return Math.pow(b, lv);
+    };
 
-    const xb = getAxisBounds(xs, plot.x_log, plot.x_auto, plot.x_min, plot.x_max);
-    const mapX = (v) => padL + ((v - xb.min) / Math.max(1e-9, xb.max - xb.min)) * pw;
-    const unmapX = (px) => xb.min + ((px - padL) / Math.max(1, pw)) * (xb.max - xb.min);
+    const srcIndices = (popSets[plot.source_population_id] && popSets[plot.source_population_id].indices) || objects.map((_, i) => i);
+    const xsRaw = srcIndices.map((i) => Number(objects[i]?.[plot.x_param] ?? 0));
+    const ysRaw = plot.y_param ? srcIndices.map((i) => Number(objects[i]?.[plot.y_param] ?? 0)) : [];
+    const xs = xsRaw.map((v) => txVal(v, plot.x_log, plot.x_log_base));
+    const ys = ysRaw.map((v) => txVal(v, plot.y_log, plot.y_log_base));
+
+    const xb = getAxisBounds(xs, false, plot.x_auto, txVal(plot.x_min, plot.x_log, plot.x_log_base), txVal(plot.x_max, plot.x_log, plot.x_log_base));
+    const mapX = (v) => padL + ((txVal(v, plot.x_log, plot.x_log_base) - xb.min) / Math.max(1e-9, xb.max - xb.min)) * pw;
+    const unmapX = (px) => invVal(xb.min + ((px - padL) / Math.max(1, pw)) * (xb.max - xb.min), plot.x_log, plot.x_log_base);
 
     // Title
     ctx.fillStyle = "#141212";
@@ -85,22 +98,26 @@
         ctx.fillRect(padL + i * barW, padT + ph - bh, Math.max(1, barW - 1), bh);
       });
     } else {
-      yb = getAxisBounds(ys, plot.y_log, plot.y_auto, plot.y_min, plot.y_max);
+      yb = getAxisBounds(ys, false, plot.y_auto, txVal(plot.y_min, plot.y_log, plot.y_log_base), txVal(plot.y_max, plot.y_log, plot.y_log_base));
     }
 
-    const mapY = (v) => padT + ph - ((v - yb.min) / Math.max(1e-9, yb.max - yb.min)) * ph;
-    const unmapY = (py) => yb.min + ((padT + ph - py) / Math.max(1, ph)) * (yb.max - yb.min);
+    const mapY = (v) => padT + ph - ((txVal(v, plot.y_log, plot.y_log_base) - yb.min) / Math.max(1e-9, yb.max - yb.min)) * ph;
+    const unmapY = (py) => invVal(yb.min + ((padT + ph - py) / Math.max(1, ph)) * (yb.max - yb.min), plot.y_log, plot.y_log_base);
 
     if (plot.plot_type === "Scatter Plot") {
       const sz = Math.max(2, plot.point_size || 4);
       srcIndices.forEach((objIdx, k) => {
-        const px = mapX(xs[k]);
-        const py = mapY(ys[k]);
+        const px = mapX(xsRaw[k]);
+        const py = mapY(ysRaw[k]);
         if (px < padL || px > padL + pw || py < padT || py > padT + ph) return;
         ctx.fillStyle = plot.point_color || "#1d4ed8";
-        ctx.beginPath();
-        ctx.arc(px, py, sz * 0.65, 0, Math.PI * 2);
-        ctx.fill();
+        if (plot.point_shape === "Rectangle") {
+          ctx.fillRect(px - sz * 0.65, py - sz * 0.65, sz * 1.3, sz * 1.3);
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, sz * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
       });
     }
 
@@ -162,12 +179,12 @@
     ctx.font = "10px monospace";
     ctx.textAlign = "center";
     for (let i = 0; i <= 4; i++) {
-      const val = xb.min + ((xb.max - xb.min) * i) / 4;
+      const val = invVal(xb.min + ((xb.max - xb.min) * i) / 4, plot.x_log, plot.x_log_base);
       ctx.fillText(val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val.toFixed(1), padL + (pw * i) / 4, padT + ph + 13);
     }
     ctx.textAlign = "right";
     for (let i = 0; i <= 4; i++) {
-      const val = yb.min + ((yb.max - yb.min) * i) / 4;
+      const val = invVal(yb.min + ((yb.max - yb.min) * i) / 4, plot.y_log && plot.plot_type === "Scatter Plot", plot.y_log_base);
       ctx.fillText(val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val.toFixed(1), padL - 5, padT + ph - (ph * i) / 4 + 3);
     }
 
@@ -313,5 +330,19 @@
     ctx.fillText("Elapsed Time (hrs)", padL + pw / 2, h - 8);
   }
 
-  global.OpenCeligoPlots = { renderPlotCanvas, renderGrowthChart };
+  function renderObjectReportChart(canvas, objects, paramX, paramY = null) {
+    const plot = {
+      plot_id: "report",
+      source_population_id: "ALL",
+      plot_type: paramY ? "Scatter Plot" : "Histogram Plot",
+      x_param: paramX,
+      y_param: paramY,
+      x_auto: true, y_auto: true, x_min: 0, x_max: 1000, y_min: 0, y_max: 1000,
+      x_log: false, y_log: false, x_log_base: 10, y_log_base: 10,
+      point_shape: "Ellipse", point_size: 4, point_color: "#e84a27",
+    };
+    renderPlotCanvas(canvas, plot, objects, [], { ALL: { indices: objects.map((_, i) => i) } }, {}, () => {}, null);
+  }
+
+  global.OpenCeligoPlots = { renderPlotCanvas, renderGrowthChart, renderObjectReportChart };
 })(window);

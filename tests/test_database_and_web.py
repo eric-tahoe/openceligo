@@ -60,6 +60,30 @@ def test_session_demo_and_http_api(tmp_path):
     # 6. Export bundle (Tabular CSV + FCS)
     exp = post_json("/api/export/bundle", {"export_well": True, "export_object": True, "object_format": "FCS"})
     assert len(exp["files"]) == 2
+
+    # 7. New features from scraped manuals: Presets, 4/8 um binning, Plate Profile Setup Focus, XML export, Diagnostics, Automation, Object Pick
+    preset = post_json("/api/presets/apply", {"name": "3D Spheroid ECM Invasion (Matrigel)"})
+    assert preset["scan_settings"]["application_name"] == "Spheroid Invasion"
+    picked = post_json("/api/analyze/pick_object", {"well": "B2", "x_frac": 0.5, "y_frac": 0.5})
+    assert "object_id" in picked
+    cas_res = post_json("/api/analyze/export_xml", {})
+    assert cas_res["path"].endswith(".cas")
+    ccs_res = post_json("/api/gate/export_xml", {})
+    assert ccs_res["path"].endswith(".ccs")
+    diag_res = post_json("/api/help/diagnostics", {})
+    assert diag_res["path"].endswith(".json")
+    auto_res = post_json("/api/automation/toggle", {"active": True})
+    assert auto_res["automation_active"] is True
+    p_setup = post_json("/api/plate_profiles/setup_focus", {"name": "96-Well Revvity ULA-96U-020 Plate"})
+    assert p_setup["load_z_mm"] > 1.0 and p_setup["hwaf_z_mm"] > 1.0
+
+    # Verify 4 um/px & 8 um/px resolution downsampling
+    session.runner.run(session.instrument.set_acquisition_resolution(4))
+    f4 = session.runner.run(session.instrument.capture_raw_frame())
+    assert (f4.width, f4.height) == (512, 512)
+    session.runner.run(session.instrument.set_acquisition_resolution(8))
+    f8 = session.runner.run(session.instrument.capture_raw_frame())
+    assert (f8.width, f8.height) == (256, 256)
   finally:
     server.shutdown()
     session.shutdown()

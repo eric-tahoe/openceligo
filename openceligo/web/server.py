@@ -23,6 +23,7 @@ from openceligo.core.models import (
   application_default_channels,
   dataclass_from_dict,
 )
+from openceligo.core.plate_profiles import PlateProfile
 from openceligo.hardware.calibration import (
   calibrate_flat_field,
   calibrate_galvo_polynomial,
@@ -362,6 +363,53 @@ class _Handler(BaseHTTPRequestHandler):
         self.session.classification_settings = dataclass_from_dict(ClassificationSettings, data)
         ev = self.session.gate_evaluate_well(self.session.active_well)
         self._send_json(ev)
+        return
+
+      if path == "/api/presets/apply":
+        res = self.session.apply_assay_preset(data["name"])
+        self._send_json(res)
+        return
+
+      if path == "/api/analyze/pick_object":
+        oid = self.session.pick_object_at_fraction(
+          data.get("well", self.session.active_well),
+          float(data["x_frac"]),
+          float(data["y_frac"]),
+        )
+        self._send_json({"object_id": oid})
+        return
+
+      if path == "/api/analyze/export_xml":
+        out = self.session.db.exports_dir / f"{self.session.analysis_settings.name.replace(' ', '_')}.cas"
+        self.session.db.export_analysis_settings_xml(self.session.analysis_settings, out)
+        self._send_json({"path": str(out)})
+        return
+
+      if path == "/api/gate/export_xml":
+        out = self.session.db.exports_dir / f"{self.session.classification_settings.name.replace(' ', '_')}.ccs"
+        self.session.db.export_classification_settings_xml(self.session.classification_settings, out)
+        self._send_json({"path": str(out)})
+        return
+
+      if path == "/api/plate_profiles/save":
+        prof = PlateProfile(**data)
+        self.session.db.save_custom_plate_profile(prof)
+        self._send_json({"ok": True, "profile": asdict(prof)})
+        return
+
+      if path == "/api/plate_profiles/setup_focus":
+        res = self.session.setup_focus_for_plate_profile(data["name"])
+        self._send_json(res)
+        return
+
+      if path == "/api/automation/toggle":
+        self.session.automation_active = bool(data.get("active", not self.session.automation_active))
+        self._send_json({"automation_active": self.session.automation_active})
+        return
+
+      if path == "/api/help/diagnostics":
+        p = self.session.generate_diagnostic_bundle()
+        self._send_json({"path": str(p)})
         return
 
       if path == "/api/db/save_experiment":

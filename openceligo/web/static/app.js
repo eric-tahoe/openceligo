@@ -117,6 +117,17 @@ function renderHomeHardware() {
     <div>Registered Z: <span class="mono">${inst.registered_z_mm} mm</span></div>
     <div>Flat-Field Channels: <span class="mono">${inst.has_flat_field.length ? inst.has_flat_field.join(", ") : "Uncalibrated"}</span></div>
   `;
+  const autoOn = Boolean(S.state.automation_active);
+  document.getElementById("lblAutomationState").textContent = autoOn ? "Automation Active (Client Listening)" : "Inactive";
+  document.getElementById("btnToggleAutomation").textContent = autoOn ? "Exit Automation Mode" : "Start Automation";
+  document.getElementById("btnToggleAutomation").classList.toggle("btn-danger", autoOn);
+
+  const pSel = document.getElementById("homePresetSelect");
+  const presets = S.state.assay_presets || {};
+  if (!pSel.options.length && Object.keys(presets).length) {
+    Object.keys(presets).forEach((k) => pSel.add(new Option(k, k)));
+    document.getElementById("homePresetDesc").textContent = presets[pSel.value]?.description || "";
+  }
 }
 
 /* ==================== VIEWPORT ZOOM / PAN / DRAGGABLE SCALE BAR ==================== */
@@ -154,19 +165,45 @@ function setupViewport(viewportId, imgId, key) {
     }
   }, { passive: false });
 
+  let didDrag = false;
   vp.addEventListener("mousedown", (e) => {
     if (e.target.closest(".scale-bar-widget") || e.target.closest(".floating-results-preview")) return;
     dragging = true;
+    didDrag = false;
     sx = e.clientX - S.viewTransforms[key].tx;
     sy = e.clientY - S.viewTransforms[key].ty;
   });
   window.addEventListener("mousemove", (e) => {
     if (!dragging) return;
+    if (Math.abs(e.clientX - sx - S.viewTransforms[key].tx) > 3 || Math.abs(e.clientY - sy - S.viewTransforms[key].ty) > 3) didDrag = true;
     S.viewTransforms[key].tx = e.clientX - sx;
     S.viewTransforms[key].ty = e.clientY - sy;
     apply();
   });
-  window.addEventListener("mouseup", () => { dragging = false; });
+  window.addEventListener("mouseup", async (e) => {
+    if (!dragging) return;
+    dragging = false;
+    // Bidirectional click-on-organoid picker in ANALYZE / GATE
+    if (!didDrag && (key === "gate" || key === "analyze") && S.state?.active.scan_id && img.naturalWidth > 0) {
+      const rect = img.getBoundingClientRect();
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        const xf = (e.clientX - rect.left) / rect.width;
+        const yf = (e.clientY - rect.top) / rect.height;
+        try {
+          const picked = await api("/api/analyze/pick_object", {
+            method: "POST",
+            body: JSON.stringify({ well: S.state.active.well, x_frac: xf, y_frac: yf }),
+          });
+          if (picked.object_id) {
+            S.anSelectedOid = picked.object_id;
+            if (key === "gate") await refreshGateEvaluation();
+            else await refreshAnalyzeImage();
+            toast(`Selected Object #${picked.object_id}`);
+          }
+        } catch (_) {}
+      }
+    }
+  });
 
   vp.addEventListener("dblclick", () => {
     const t = S.viewTransforms[key];
@@ -419,6 +456,23 @@ async function refreshSetupTables() {
     };
     mBody.appendChild(mtr);
   });
+
+  // Appendix D Plate Profiles table
+  const mpBody = document.querySelector("#manageProfilesTable tbody");
+  if (mpBody) {
+    mpBody.innerHTML = "";
+    S.state.plate_profiles.forEach((p) => {
+      const tr = document.createElement("tr");
+      if (p.name === S.selectedProfileName) tr.classList.add("selected-row");
+      tr.innerHTML = `<td>${p.name}</td><td>${p.category}</td><td>${p.wells}</td><td class="mono">${p.pitch_x_mm}x${p.pitch_y_mm}</td><td class="mono">${p.well_diameter_mm}</td><td class="mono">${p.load_z_mm ?? "-"}</td><td class="mono">${p.hwaf_z_mm ?? "-"}</td>`;
+      tr.onclick = () => {
+        S.selectedProfileName = p.name;
+        mpBody.querySelectorAll("tr").forEach((r) => r.classList.remove("selected-row"));
+        tr.classList.add("selected-row");
+      };
+      mpBody.appendChild(tr);
+    });
+  }
 
   const projs = await api("/api/db/projects");
   const prBody = document.querySelector("#projectsTable tbody");
@@ -1189,6 +1243,46 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btnAcquireNextPlate").onclick = () => switchTab("SETUP");
   document.getElementById("btnOpenCalibration").onclick = openCalibrationModal;
   document.getElementById("btnHomeDiscover").onclick = openCalibrationModal;
+  document.getElementById("btnDiagnostics").onclick = async () => {
+    const res = await api("/api/help/diagnostics", { method: "POST", body: "{}" });
+    window.open(`/api/export/download?path=${encodeURIComponent(res.path)}`, "_blank");
+    toast("Diagnostic file generated & downloaded");
+  };
+  document.getElementById("btnToggleAutomation").onclick = async () => {
+    await api("/api/automation/toggle", { method: "POST", body: "{}" });
+    await refreshState();
+  };
+  document.getElementById("homePresetSelect").onchange = (e) => {
+    document.getElementById("homePresetDesc").textContent = (S.state.assay_presets[e.target.value] || {}).description || "";
+  };
+  document.getElementById("btnApplyPreset").onclick = async () => {
+    const name = document.getElementById("homePresetSelect").value;
+    if (!name) return;
+    await api("/api/presets/apply", { method: "POST", body: JSON.stringify({ name }) });
+    await refreshState();
+    switchTab("SCAN");
+    toast(`Applied preset: ${name}`);
+  };
+  document.getElementById("btnScanSaveImg").onclick = () => {
+    const src = document.getElementById("scanImage").src;
+    if (!src) return;
+    const a = document.createElement("a");
+    a.href = src;
+    a.download = `celigo_scan_${S.state.active.well}.png`;
+    a.click();
+  };
+  document.getElementById("btnNewPlateProfile").onclick = () => openPlateProfileModal(null);
+  document.getElementById("btnCopyPlateProfile").onclick = () => {
+    const src = S.state.plate_profiles.find((p) => p.name === S.selectedProfileName);
+    openPlateProfileModal(src ? { ...src, name: `${src.name} (Copy)` } : null);
+  };
+  document.getElementById("btnSetupFocusPlate").onclick = async () => {
+    toast(`Running Appendix D Setup Focus for ${S.selectedProfileName}...`);
+    const res = await api("/api/plate_profiles/setup_focus", { method: "POST", body: JSON.stringify({ name: S.selectedProfileName }) });
+    await refreshState();
+    await refreshSetupTables();
+    toast(`Focus Calibrated: Load Z=${res.load_z_mm} mm, HWAF Z=${res.hwaf_z_mm} mm`);
+  };
   document.getElementById("btnOpenPreferences").onclick = async () => {
     const prefs = await api("/api/preferences");
     openModal("Celigo Preferences", `
@@ -1477,6 +1571,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // ANALYZE tab controls
   document.getElementById("btnRunPreviewAnalyze").onclick = runPreviewAnalyze;
+  document.getElementById("btnExportCasXml").onclick = async () => {
+    await pushAnalysisSettings();
+    const res = await api("/api/analyze/export_xml", { method: "POST", body: "{}" });
+    window.open(`/api/export/download?path=${encodeURIComponent(res.path)}`, "_blank");
+    toast("Exported Analysis Settings XML (.cas)");
+  };
   document.getElementById("btnTogglePreviewBox").onclick = () => {
     const c = document.getElementById("floatingPreviewCard");
     c.style.display = c.style.display === "none" ? "block" : "none";
@@ -1627,6 +1727,53 @@ document.addEventListener("DOMContentLoaded", async () => {
     await api("/api/gate/settings", { method: "POST", body: JSON.stringify(cs) });
     await refreshGateEvaluation();
   };
+  document.getElementById("btnModifyPlotSettings").onclick = () => {
+    const cs = S.state.classification_settings;
+    const plot = cs.plots.find((p) => p.plot_id === S.selectedPlotId) || cs.plots[0];
+    if (!plot) return;
+    openModal("Plot Settings (Section 8.4.2)", `
+      <div class="field-row"><label>X Logarithmic</label><input type="checkbox" id="psXLog" ${plot.x_log ? "checked" : ""}/></div>
+      <div class="field-row"><label>Y Logarithmic</label><input type="checkbox" id="psYLog" ${plot.y_log ? "checked" : ""}/></div>
+      <div class="field-row"><label>X Auto Bounds</label><input type="checkbox" id="psXAuto" ${plot.x_auto ? "checked" : ""}/></div>
+      <div class="field-row"><label>X Min / Max</label><div style="display:flex;gap:4px;"><input type="number" id="psXMin" value="${plot.x_min}" style="width:74px"/><input type="number" id="psXMax" value="${plot.x_max}" style="width:74px"/></div></div>
+      <div class="field-row"><label>Point Shape</label><select id="psShape"><option ${plot.point_shape === "Ellipse" ? "selected" : ""}>Ellipse</option><option ${plot.point_shape === "Rectangle" ? "selected" : ""}>Rectangle</option></select></div>
+      <div class="field-row"><label>Point Size</label><input type="number" id="psSize" min="2" max="12" value="${plot.point_size || 4}"/></div>
+      <div class="field-row"><label>Point Color</label><input type="color" id="psColor" value="${plot.point_color || "#1d4ed8"}"/></div>
+    `, [
+      { label: "Cancel", onClick: closeModal },
+      {
+        label: "Apply",
+        cls: "btn-primary",
+        onClick: async () => {
+          plot.x_log = document.getElementById("psXLog").checked;
+          plot.y_log = document.getElementById("psYLog").checked;
+          plot.x_auto = document.getElementById("psXAuto").checked;
+          plot.x_min = Number(document.getElementById("psXMin").value);
+          plot.x_max = Number(document.getElementById("psXMax").value);
+          plot.point_shape = document.getElementById("psShape").value;
+          plot.point_size = Number(document.getElementById("psSize").value);
+          plot.point_color = document.getElementById("psColor").value;
+          await api("/api/gate/settings", { method: "POST", body: JSON.stringify(cs) });
+          closeModal();
+          await refreshGateEvaluation();
+        },
+      },
+    ]);
+  };
+  document.getElementById("btnCopyPlotPng").onclick = () => {
+    const c = document.querySelector("#gatePlotsContainer canvas");
+    if (!c) return;
+    const a = document.createElement("a");
+    a.href = c.toDataURL("image/png");
+    a.download = `celigo_gate_plot_${S.state.active.well}.png`;
+    a.click();
+    toast("Plot PNG downloaded");
+  };
+  document.getElementById("btnExportCcsXml").onclick = async () => {
+    const res = await api("/api/gate/export_xml", { method: "POST", body: "{}" });
+    window.open(`/api/export/download?path=${encodeURIComponent(res.path)}`, "_blank");
+    toast("Exported Classification Settings XML (.ccs)");
+  };
   document.getElementById("btnGateOverlayToggle").onclick = (e) => {
     e.target.classList.toggle("active");
     refreshGateEvaluation();
@@ -1671,6 +1818,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     await api("/api/scan/load_existing", { method: "POST", body: JSON.stringify({ scan_id: S.state.active.scan_id, result_id: e.target.value }) });
     await refreshState();
     await refreshResultsTab();
+  };
+  document.getElementById("btnDeleteScanRes").onclick = async () => {
+    if (!S.state.active.scan_id || !confirm("Delete this scan and all its results?")) return;
+    await api("/api/db/delete_scan", { method: "POST", body: JSON.stringify({ scan_id: S.state.active.scan_id }) });
+    await refreshState();
+    await refreshResultsTab();
+    toast("Scan deleted");
+  };
+  document.getElementById("btnDeleteResultRes").onclick = async () => {
+    if (!S.state.active.result_id || !confirm("Delete this scan result?")) return;
+    await api("/api/db/delete_result", { method: "POST", body: JSON.stringify({ result_id: S.state.active.result_id }) });
+    await refreshState();
+    await refreshResultsTab();
+    toast("Scan result deleted");
   };
   document.getElementById("btnBackToScan").onclick = () => {
     document.getElementById("resultsWellDetailView").style.display = "none";
@@ -1794,7 +1955,76 @@ document.addEventListener("DOMContentLoaded", async () => {
         mini.appendChild(cell);
       }
     }
+    // Also render Object-Level Data Report histogram for active well
+    try {
+      const ev = await api(`/api/gate/evaluate?well=${encodeURIComponent(S.state.active.well)}`);
+      window.OpenCeligoPlots.renderObjectReportChart(
+        document.getElementById("objectReportCanvas"),
+        ev.objects || [],
+        document.getElementById("objReportParamSelect").value
+      );
+    } catch (_) {}
   };
+  document.getElementById("objReportParamSelect").onchange = () => document.getElementById("btnGenerateGrowthReport").click();
 
   await refreshState();
 });
+
+function openPlateProfileModal(template) {
+  const t = template || {
+    name: "Custom 96-Well Plate",
+    category: "96-Well",
+    manufacturer: "Custom",
+    wells: 96,
+    rows: 8,
+    cols: 12,
+    well_type: "Clear",
+    support_status: "Supported",
+    a1_x_mm: 14.38,
+    a1_y_mm: 11.24,
+    pitch_x_mm: 9.0,
+    pitch_y_mm: 9.0,
+    well_diameter_mm: 6.86,
+    bottom_type: "flat",
+    well_shape: "circle",
+  };
+  openModal("Plate Profile Wizard (Appendix D)", `
+    <div class="field-row"><label>Profile Name</label><input id="ppName" value="${t.name}" style="width:260px"/></div>
+    <div class="field-row"><label>Category</label><select id="ppCat">${S.state.plate_categories.map((c) => `<option ${c === t.category ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+    <div class="field-row"><label>Manufacturer</label><input id="ppMfr" value="${t.manufacturer}"/></div>
+    <div class="field-row"><label>Rows / Cols</label><div style="display:flex;gap:4px;"><input type="number" id="ppRows" value="${t.rows}" style="width:74px"/><input type="number" id="ppCols" value="${t.cols}" style="width:74px"/></div></div>
+    <div class="field-row"><label>A1 X / Y (mm)</label><div style="display:flex;gap:4px;"><input type="number" step="0.01" id="ppA1X" value="${t.a1_x_mm}" style="width:74px"/><input type="number" step="0.01" id="ppA1Y" value="${t.a1_y_mm}" style="width:74px"/></div></div>
+    <div class="field-row"><label>Pitch X / Y (mm)</label><div style="display:flex;gap:4px;"><input type="number" step="0.01" id="ppPX" value="${t.pitch_x_mm}" style="width:74px"/><input type="number" step="0.01" id="ppPY" value="${t.pitch_y_mm}" style="width:74px"/></div></div>
+    <div class="field-row"><label>Well Dia (mm)</label><input type="number" step="0.01" id="ppDia" value="${t.well_diameter_mm}"/></div>
+  `, [
+    { label: "Cancel", onClick: closeModal },
+    {
+      label: "Save Profile",
+      cls: "btn-primary",
+      onClick: async () => {
+        const rows = Number(document.getElementById("ppRows").value);
+        const cols = Number(document.getElementById("ppCols").value);
+        const payload = {
+          ...t,
+          name: document.getElementById("ppName").value,
+          category: document.getElementById("ppCat").value,
+          manufacturer: document.getElementById("ppMfr").value,
+          rows,
+          cols,
+          wells: rows * cols,
+          a1_x_mm: Number(document.getElementById("ppA1X").value),
+          a1_y_mm: Number(document.getElementById("ppA1Y").value),
+          pitch_x_mm: Number(document.getElementById("ppPX").value),
+          pitch_y_mm: Number(document.getElementById("ppPY").value),
+          well_diameter_mm: Number(document.getElementById("ppDia").value),
+        };
+        await api("/api/plate_profiles/save", { method: "POST", body: JSON.stringify(payload) });
+        S.selectedProfileName = payload.name;
+        closeModal();
+        await refreshState();
+        await refreshSetupTables();
+        toast(`Saved custom plate profile ${payload.name}`);
+      },
+    },
+  ]);
+}

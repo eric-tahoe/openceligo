@@ -162,6 +162,7 @@ class CeligoInstrument:
     self.flat_field_gain: Dict[str, np.ndarray] = {}
     self.current_channel: Optional[str] = None
     self._abort_requested = False
+    self._software_downsample = 1
 
   @property
   def controller_firmware_version(self) -> Optional[Tuple[int, int, int]]:
@@ -359,12 +360,21 @@ class CeligoInstrument:
         await self.send_command(op, struct.pack(">H", 1 << strobe.bit_index))
 
   async def set_acquisition_resolution(self, um_per_pixel: int) -> None:
-    """Configure 1 um/px (2048x2048) or 2 um/px 2x2 binned (1024x1024) acquisition."""
-    binning = 2 if um_per_pixel >= 2 else 1
+    """Configure 1 (2048x2048), 2 (1024x1024), 4 (512x512), or 8 (256x256) um/px resolution."""
+    binning = max(1, min(8, int(um_per_pixel)))
+    if binning not in (1, 2, 4, 8):
+      binning = 2 if binning < 4 else (4 if binning < 8 else 8)
     w = self.config.calibration.image_width_pixels // binning
     h = self.config.calibration.image_height_pixels // binning
     if (self.camera.width, self.camera.height, self.camera.binning) != (w, h, binning):
-      await self.camera.set_frame_format(w, h, binning=binning)
+      # Hardware cameras natively support 1x1 and 2x2; 4x4 and 8x8 use 2x2 + software downsample if needed
+      hw_bin = min(2, binning) if not self.is_simulated else binning
+      hw_w = self.config.calibration.image_width_pixels // hw_bin
+      hw_h = self.config.calibration.image_height_pixels // hw_bin
+      await self.camera.set_frame_format(hw_w, hw_h, binning=hw_bin)
+      self._software_downsample = binning // hw_bin
+    else:
+      self._software_downsample = 1
 
   async def capture_raw_frame(
     self,
@@ -375,7 +385,29 @@ class CeligoInstrument:
       await self.camera.set_exposure(exposure_ms)
     if gain is not None:
       await self.camera.set_gain(gain)
-    return await self.camera.capture(flush_frames=1 if self.is_simulated else 2)
+    frame = await self.camera.capture(flush_frames=1 if self.is_simulated else 2)
+    ds = getattr(self, "_software_downsample", 1)
+    if ds > 1:
+      arr = frame.to_numpy()
+      h, w = (arr.shape[0] // ds) * ds, (arr.shape[1] // ds) * ds
+      blocks = arr[:h, :w].reshape(h // ds, ds, w // ds, ds)
+      # Average for brightfield, additive (clamped) for fluorescence (User Guide p. 50)
+      if self.current_channel in (None, "brightfield"):
+        binned = blocks.mean(axis=(1, 3)).astype(arr.dtype)
+      else:
+        max_v = 65535 if frame.bit_depth > 8 else 255
+        binned = np.clip(blocks.sum(axis=(1, 3)), 0, max_v).astype(arr.dtype)
+      return CameraFrame(
+        data=binned.tobytes(),
+        width=binned.shape[1],
+        height=binned.shape[0],
+        bit_depth=frame.bit_depth,
+        exposure_ms=frame.exposure_ms,
+        gain=frame.gain,
+        captured_at=frame.captured_at,
+        binning=frame.binning * ds,
+      )
+    return frame
 
   # -- Auto Exposure / Gain (Section 6.7.1) ----------------------------------
 
@@ -539,7 +571,7 @@ class CeligoInstrument:
     total_steps = len(fovs_by_well) * len(settings.channels)
     step_done = 0
     current_block_idx = -1
-    base_z = settings.focus.registered_z_mm or self.registered_z_mm
+    base_z = settings.focus.registered_z_mm or self.plate_profile.load_z_mm or self.registered_z_mm
     aeag_cached: Dict[int, Tuple[int, float]] = {}
 
     for well_name in wells:
@@ -600,7 +632,7 @@ class CeligoInstrument:
 
         tiles: List[np.ndarray] = []
         positions_px: List[Tuple[float, float]] = []
-        eff_um = self.config.calibration.microns_per_pixel_x * (2 if acq_um >= 2 else 1)
+        eff_um = self.config.calibration.microns_per_pixel_x * (acq_um if acq_um in (1, 2, 4, 8) else 1)
 
         try:
           for pf in well_fovs:

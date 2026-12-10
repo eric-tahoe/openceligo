@@ -99,12 +99,19 @@ def extract_objects_and_filter(
     long_axis_um = maj_px * microns_per_pixel
     short_axis_um = min_px * microns_per_pixel
 
-    # Core fraction for 3D organoids
+    # Core & Invasion/Halo metrics for 3D organoids and spheroid invasion assays
     dark_core_frac = 0.0
+    core_area_um2 = 0.0
+    invasion_area_um2 = 0.0
+    invasion_index = 0.0
     if core_mask is not None:
       minr, minc, maxr, maxc = prop.bbox
       patch_core = core_mask[minr:maxr, minc:maxc] & prop.image
-      dark_core_frac = float(np.sum(patch_core)) / max(1.0, float(prop.area))
+      core_px = float(np.sum(patch_core))
+      dark_core_frac = core_px / max(1.0, float(prop.area))
+      core_area_um2 = core_px * px_area_um2
+      invasion_area_um2 = max(0.0, area_um2 - core_area_um2)
+      invasion_index = invasion_area_um2 / max(1.0, core_area_um2) if core_area_um2 > 0 else 0.0
 
     # Multi-channel intensities within the AOI mask
     minr, minc, maxr, maxc = prop.bbox
@@ -123,6 +130,9 @@ def extract_objects_and_filter(
       "Aspect Ratio": round(aspect_ratio, 4),
       "Solidity": round(float(prop.solidity), 4),
       "Dark Core Fraction": round(dark_core_frac, 4),
+      "Core Area (um^2)": round(core_area_um2, 2),
+      "Invasion/Halo Area (um^2)": round(invasion_area_um2, 2),
+      "Invasion Index": round(invasion_index, 4),
       "Mean Intensity": round(mean_int, 2),
       "Integrated Intensity": round(float(np.sum(prop.image_intensity)), 1),
       "BBox": [int(minr), int(minc), int(maxr), int(maxc)],
@@ -223,6 +233,9 @@ def analyze_well(
   forms = [o["Form Factor"] for o in objects]
   smooths = [o["Smoothness"] for o in objects]
   cores = [o["Dark Core Fraction"] for o in objects]
+  core_areas = [o["Core Area (um^2)"] for o in objects]
+  inv_areas = [o["Invasion/Halo Area (um^2)"] for o in objects]
+  inv_idxs = [o["Invasion Index"] for o in objects]
 
   metrics: Dict[str, Any] = {
     "Well Location": well_name,
@@ -238,6 +251,9 @@ def analyze_well(
     "Mean Form Factor": round(float(np.mean(forms)), 4) if forms else 0.0,
     "Mean Smoothness": round(float(np.mean(smooths)), 4) if smooths else 0.0,
     "Mean Dark Core Fraction": round(float(np.mean(cores)), 4) if cores else 0.0,
+    "Mean Core Area (um^2)": round(float(np.mean(core_areas)), 2) if core_areas else 0.0,
+    "Mean Invasion Area (um^2)": round(float(np.mean(inv_areas)), 2) if inv_areas else 0.0,
+    "Mean Invasion Index": round(float(np.mean(inv_idxs)), 4) if inv_idxs else 0.0,
   }
 
   for ch_name in channel_names:

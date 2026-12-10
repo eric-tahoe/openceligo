@@ -29,6 +29,7 @@ from openceligo.analysis.reporting import fit_growth_curve
 from openceligo.core.database import CeligoDatabase
 from openceligo.core.models import (
   APPLICATION_CATALOG,
+  ASSAY_PRESETS,
   AnalysisSettings,
   ChannelAcquisitionConfig,
   ClassificationSettings,
@@ -250,6 +251,7 @@ class CeligoWorkbenchSession:
     self.scan_progress = {"running": False, "done": 0, "total": 0, "message": "Idle", "percent": 0}
     self.analysis_progress = {"running": False, "done": 0, "total": 0, "message": "Idle", "percent": 0}
     self.batch_progress = {"running": False, "done": 0, "total": 0, "state": "Idle", "items": []}
+    self.automation_active = False
     self._live_frame: Optional[np.ndarray] = None
 
   def shutdown(self) -> None:
@@ -288,11 +290,122 @@ class CeligoWorkbenchSession:
       "scan_progress": self.scan_progress,
       "analysis_progress": self.analysis_progress,
       "batch_progress": self.batch_progress,
+      "automation_active": self.automation_active,
       "applications": APPLICATION_CATALOG,
+      "assay_presets": ASSAY_PRESETS,
       "plate_categories": PLATE_CATEGORIES,
       "plate_profiles": [asdict(p) for p in DEFAULT_PLATE_PROFILES + self.db.list_custom_plate_profiles()],
       "folders": self.db.list_folders(),
     }
+
+  def apply_assay_preset(self, preset_name: str) -> Dict[str, Any]:
+    """Configure scan & analysis parameters for a Celigo Applications Guide reagent/assay preset."""
+    preset = ASSAY_PRESETS[preset_name]
+    self.scan_settings.application_suite = preset["suite"]
+    self.scan_settings.application_name = preset["app"]
+    self.scan_settings.motion.stage_motion = preset["motion"]
+    res_um = int(preset["resolution_um"])
+    self.scan_settings.channels = [
+      ChannelAcquisitionConfig(
+        channel_name=ch["channel_name"],
+        illumination=ch["illumination"],
+        acquisition_resolution_um=res_um,
+        exposure_us=int(ch["exposure_us"]),
+        gain=float(ch["gain"]),
+      )
+      for ch in preset["channels"]
+    ]
+    id_map: Dict[str, IdentificationSettings] = {}
+    pf_map: Dict[str, PreFilteringSettings] = {}
+    for idx, ch in enumerate(preset["channels"]):
+      cname = ch["channel_name"]
+      is_bf = ch["illumination"] == "Brightfield"
+      id_map[cname] = IdentificationSettings(
+        channel_name=cname,
+        algorithm=preset["algorithm"] if (idx == 0 or is_bf) else "Fluorescence",
+        intensity_threshold=int(preset["thresh"]),
+        precision="High",
+        cell_diameter_px=int(preset["diameter"]),
+        background_correction=True,
+        separate_touching_objects=True,
+      )
+      pf_map[cname] = PreFilteringSettings(
+        feature_type=cname,
+        min_area_um2=float(preset["min_area_um2"]),
+        max_area_um2=2000000.0,
+      )
+    self.analysis_settings.name = preset_name
+    self.analysis_settings.identification_by_channel = id_map
+    self.analysis_settings.prefiltering_by_feature = pf_map
+    self.active_experiment_name = preset_name
+    return {"preset": preset_name, "scan_settings": asdict(self.scan_settings), "analysis_settings": asdict(self.analysis_settings)}
+
+  def pick_object_at_fraction(self, well_name: str, x_frac: float, y_frac: float) -> Optional[int]:
+    """Bidirectional picking (Section 8.14.2): find Object ID clicked in well image."""
+    res = self.analysis_by_well.get(well_name)
+    if res is None and self.active_result_id:
+      loaded = self.db.load_well_result(self.active_result_id, well_name)
+      if loaded and loaded.get("label_mask") is not None:
+        lm = loaded["label_mask"]
+        py = max(0, min(lm.shape[0] - 1, int(y_frac * lm.shape[0])))
+        px = max(0, min(lm.shape[1] - 1, int(x_frac * lm.shape[1])))
+        oid = int(lm[py, px])
+        return oid if oid > 0 else None
+    if res is None or res.label_mask is None:
+      return None
+    lm = res.label_mask
+    py = max(0, min(lm.shape[0] - 1, int(y_frac * lm.shape[0])))
+    px = max(0, min(lm.shape[1] - 1, int(x_frac * lm.shape[1])))
+    oid = int(lm[py, px])
+    if oid > 0:
+      return oid
+    # Fallback: nearest bounding box center within 3%
+    h, w = lm.shape[:2]
+    tx, ty = x_frac * w, y_frac * h
+    best_oid, best_d = None, 1e9
+    for obj in res.objects:
+      r0, c0, r1, c1 = obj.get("BBox", [0, 0, 0, 0])
+      d = ((tx - (c0 + c1) / 2.0) ** 2 + (ty - (r0 + r1) / 2.0) ** 2) ** 0.5
+      if d < best_d and d < max(h, w) * 0.04:
+        best_d = d
+        best_oid = int(obj["Object ID"])
+    return best_oid
+
+  def setup_focus_for_plate_profile(self, profile_name: str) -> Dict[str, Any]:
+    """Appendix D Plate Profile Setup Focus: establish camera Load Position & HWAF Position."""
+    prof = self.db.get_plate_profile(profile_name)
+    self.instrument.set_plate_profile(prof)
+
+    async def _run():
+      await self.instrument.move_to_well_center(prof.well_name(0, 0))
+      z_cam, _, _ = await self.instrument.autofocus_image(channel="brightfield", focus_mode="CoarseAndFine")
+      z_hwaf = await self.instrument.hardware_auto_focus(center_z_mm=z_cam)
+      return z_cam, z_hwaf
+
+    z_cam, z_hwaf = self.runner.run(_run())
+    updated = PlateProfile(**{**asdict(prof), "load_z_mm": round(z_cam, 4), "hwaf_z_mm": round(z_hwaf, 4)})
+    self.db.save_custom_plate_profile(updated)
+    return {"profile": updated.name, "load_z_mm": updated.load_z_mm, "hwaf_z_mm": updated.hwaf_z_mm}
+
+  def generate_diagnostic_bundle(self) -> Path:
+    """Section 1.6 Generate Diagnostic File for support/debugging."""
+    rep = discover_attached_hardware()
+    payload = {
+      "generated_at": datetime.now().isoformat(timespec="seconds"),
+      "user": self.current_user,
+      "instrument": self.state_snapshot()["instrument"],
+      "discovery": {
+        "ftdi_devices": [asdict(d) for d in rep.ftdi_devices],
+        "cameras": [asdict(c) for c in rep.cameras],
+        "notes": rep.notes,
+      },
+      "calibration": asdict(self.config.calibration),
+      "plates_count": len(self.db.list_plates()),
+      "scans_count": len(self.db.list_scans()),
+    }
+    out = self.db.exports_dir / f"celigo_diagnostic_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    out.write_text(json.dumps(payload, indent=2))
+    return out
 
   # -- Plate, Scan, Live Camera & Acquisition --------------------------------
 
